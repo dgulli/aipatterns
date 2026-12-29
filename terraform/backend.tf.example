@@ -1,0 +1,9 @@
+# Copy this file to terraform/environments/<env>/backend.tf
+# and fill in the bucket name.
+
+terraform {
+  backend "gcs" {
+    bucket = "my-gcp-project-tfstate"
+    prefix = "ai-platform-catalog/dev"
+  }
+}

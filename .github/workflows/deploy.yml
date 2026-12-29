@@ -1,0 +1,223 @@
+name: Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      agent_dir:
+        description: "Agent source directory (e.g., src/archetypes/foundational)"
+        required: true
+      display_name:
+        description: "Agent display name"
+        required: true
+      environment:
+        description: "Target environment"
+        required: true
+        default: "dev"
+        type: choice
+        options:
+          - dev
+          - staging
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+  REGION: us-central1
+
+jobs:
+  deploy-infra:
+    name: Deploy Infrastructure
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.CI_SERVICE_ACCOUNT }}
+
+      - name: Verify required variables
+        run: |
+          : "${PROJECT_ID:?Set vars.GCP_PROJECT_ID in GitHub repository/environment variables}"
+
+      - name: Terraform apply
+        run: |
+          cd terraform/environments/${{ inputs.environment }}
+          terraform init
+          terraform apply -var-file=terraform.tfvars -auto-approve
+
+  deploy-agent:
+    name: Deploy Agent
+    runs-on: ubuntu-latest
+    needs: [deploy-infra]
+    environment: ${{ inputs.environment }}
+    outputs:
+      resource_name: ${{ steps.deploy.outputs.resource_name }}
+      resource_id: ${{ steps.deploy.outputs.resource_id }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+
+      - name: Install dependencies
+        run: uv sync
+
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.CI_SERVICE_ACCOUNT }}
+
+      - name: Deploy agent
+        id: deploy
+        env:
+          # Pass the previously-deployed reasoning engine ID so the agent picks up managed sessions.
+          # Set vars.AGENT_ENGINE_ID in the GitHub Actions environment after first deploy.
+          AGENT_ENGINE_ID_FLAG: ${{ vars.AGENT_ENGINE_ID != '' && format('--agent-engine-id {0}', vars.AGENT_ENGINE_ID) || '' }}
+        run: |
+          output=$(uv run python scripts/deploy_agent.py \
+            --agent-dir ${{ inputs.agent_dir }} \
+            --project-id ${{ env.PROJECT_ID }} \
+            --region ${{ env.REGION }} \
+            --display-name "${{ inputs.display_name }}" \
+            --enable-telemetry \
+            $AGENT_ENGINE_ID_FLAG)
+          resource_name=$(echo "$output" | grep "RESOURCE_NAME=" | cut -d= -f2)
+          resource_id=$(echo "${resource_name}" | grep -oP 'reasoningEngines/\K.*')
+          echo "resource_name=${resource_name}" >> "$GITHUB_OUTPUT"
+          echo "resource_id=${resource_id}" >> "$GITHUB_OUTPUT"
+
+  register-agent:
+    name: Register with Gemini Enterprise
+    runs-on: ubuntu-latest
+    needs: [deploy-agent]
+    environment: ${{ inputs.environment }}
+    if: vars.GEMINI_APP_ID != ''
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+
+      - name: Install dependencies
+        run: uv sync
+
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.CI_SERVICE_ACCOUNT }}
+
+      - name: Register agent
+        run: |
+          uv run python scripts/register_agent.py \
+            --project-id ${{ env.PROJECT_ID }} \
+            --app-id ${{ vars.GEMINI_APP_ID }} \
+            --agent-name "${{ inputs.display_name }}" \
+            --reasoning-engine-id ${{ needs.deploy-agent.outputs.resource_id }} \
+            --region ${{ env.REGION }}
+
+  register-mcp-server:
+    name: Register MCP Server in Agent Registry
+    runs-on: ubuntu-latest
+    needs: [deploy-infra]
+    environment: ${{ inputs.environment }}
+    # Skip if no MCP server URL is configured for this environment.
+    # Set vars.MCP_SERVER_URL to the Cloud Run URL to enable registration.
+    # Set vars.AGENT_REGISTRY_LOCATION to override the registry location (default: us-central1).
+    if: vars.MCP_SERVER_URL != ''
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+
+      - name: Install dependencies
+        run: uv sync
+
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.CI_SERVICE_ACCOUNT }}
+
+      - name: Register MCP server
+        run: |
+          uv run python scripts/register_mcp_server.py \
+            --project-id ${{ env.PROJECT_ID }} \
+            --location ${{ vars.AGENT_REGISTRY_LOCATION || 'us-central1' }} \
+            --mcp-server-url "${{ vars.MCP_SERVER_URL }}" \
+            --display-name "${{ vars.MCP_SERVER_DISPLAY_NAME || 'AIPatterns MCP Server' }}" \
+            --description "${{ vars.MCP_SERVER_DESCRIPTION || 'Pattern C external MCP server for AIPatterns' }}"
+
+  create-binding:
+    name: Create Agent Registry Binding (agent → MCP server)
+    runs-on: ubuntu-latest
+    needs: [deploy-agent, register-mcp-server]
+    environment: ${{ inputs.environment }}
+    # Skip unless both MCP server URL and MCP server URN are configured.
+    # MCP_SERVER_URN: the Agent Registry URN (urn:mcp:...) assigned when the
+    # MCP server was first registered. Retrieve it via:
+    #   gcloud agent-registry mcp-servers list --project=PROJECT_ID --location=REGION
+    if: vars.MCP_SERVER_URL != '' && vars.MCP_SERVER_URN != '' && vars.AGENT_REGISTRY_AUTH_PROVIDER != ''
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+
+      - name: Install dependencies
+        run: uv sync
+
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.CI_SERVICE_ACCOUNT }}
+
+      - name: Create binding
+        env:
+          # Construct the agent URN from the Reasoning Engine resource name.
+          # Format: urn:agent:projects-PROJECT_NUMBER:projects:PROJECT_NUMBER:locations:REGION:reasoningEngines:AGENT_ID
+          # The resource_name output from deploy-agent has the full path.
+          RESOURCE_NAME: ${{ needs.deploy-agent.outputs.resource_name }}
+        run: |
+          PROJECT_NUMBER=$(gcloud projects describe ${{ env.PROJECT_ID }} --format="value(projectNumber)")
+          AGENT_ID=$(echo "$RESOURCE_NAME" | grep -oP 'reasoningEngines/\K.*')
+          AGENT_URN="urn:agent:projects-${PROJECT_NUMBER}:projects:${PROJECT_NUMBER}:locations:${{ env.REGION }}:reasoningEngines:${AGENT_ID}"
+          uv run python scripts/register_binding.py \
+            --project-id ${{ env.PROJECT_ID }} \
+            --location ${{ vars.AGENT_REGISTRY_LOCATION || 'us-central1' }} \
+            --agent-urn "$AGENT_URN" \
+            --mcp-server-urn "${{ vars.MCP_SERVER_URN }}" \
+            --auth-provider "${{ vars.AGENT_REGISTRY_AUTH_PROVIDER }}" \
+            --display-name "${{ vars.BINDING_DISPLAY_NAME || 'Foundational Agent → Pattern C MCP Server' }}"
+
+  deploy-gateway:
+    name: Deploy Agent Gateway (CLI fallback)
+    runs-on: ubuntu-latest
+    needs: [deploy-agent]
+    environment: ${{ inputs.environment }}
+    # Prefer terraform/modules/agent-gateway/ (GA since June 2026, with VPC-SC
+    # support via VPC connectivity templates since September 2026).
+    # Set vars.SANDBOX_PROJECT_ID to run the gcloud YAML import fallback.
+    if: vars.SANDBOX_PROJECT_ID != ''
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.CI_SERVICE_ACCOUNT }}
+
+      - name: Install gcloud beta components
+        run: sudo apt-get install -y google-cloud-cli-beta
+
+      - name: Deploy Agent Gateway
+        run: bash scripts/agent-gateway/deploy.sh
+        env:
+          PROJECT_ID: ${{ vars.SANDBOX_PROJECT_ID }}
+          REGION: ${{ vars.MODEL_ARMOR_REGION || 'us-central1' }}
+          MODEL_ARMOR_TEMPLATE_ID: ${{ vars.MODEL_ARMOR_TEMPLATE_ID }}

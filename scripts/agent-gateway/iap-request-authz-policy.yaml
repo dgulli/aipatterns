@@ -1,0 +1,10 @@
+name: sandbox-iap-request-authz-policy
+target:
+  resources:
+    - projects/${PROJECT_ID}/locations/${REGION}/agentGateways/sandbox-egress-gateway
+policyProfile: REQUEST_AUTHZ
+action: CUSTOM
+customProvider:
+  authzExtension:
+    resources:
+      - projects/${PROJECT_ID}/locations/${REGION}/authzExtensions/sandbox-iap-request-authz-ext

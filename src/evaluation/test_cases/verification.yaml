@@ -1,0 +1,24 @@
+test_cases:
+  - test_id: "verification_complete_document"
+    input_prompt: "Validate this document: {title: 'Annual Report', date: '2026-01-15', author: 'J. Smith', content: 'Full report text here', status: 'draft'}"
+    expected_criteria:
+      contains: ["VALIDATION_PASSED"]
+    timeout_seconds: 30
+
+  - test_id: "verification_missing_fields"
+    input_prompt: "Validate this document: {title: 'Report', date: '', author: '', content: 'Some text', status: 'draft'}"
+    expected_criteria:
+      contains: ["FAIL", "COMPLETENESS"]
+    timeout_seconds: 30
+
+  - test_id: "verification_format_error"
+    input_prompt: "Validate this document: {title: 'Report', date: 'not-a-date', author: 'A. Jones', content: 'Report content', status: 'final'}"
+    expected_criteria:
+      contains: ["FORMAT"]
+    timeout_seconds: 30
+
+  - test_id: "verification_iterative_fix"
+    input_prompt: "Validate and fix: {title: '', date: '2026-03-01', author: 'B. Lee', content: 'Content here', status: 'review'}"
+    expected_criteria:
+      contains: ["title", "COMPLETENESS"]
+    timeout_seconds: 30

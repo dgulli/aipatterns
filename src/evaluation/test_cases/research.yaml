@@ -1,0 +1,18 @@
+test_cases:
+  - test_id: "research_market_analysis"
+    input_prompt: "Research the current state of open banking regulation in Australia and its impact on retail banks"
+    expected_criteria:
+      contains: ["open banking", "regulation", "Australia"]
+    timeout_seconds: 30
+
+  - test_id: "research_competitor_landscape"
+    input_prompt: "Analyze the competitive landscape for digital lending platforms in the APAC region"
+    expected_criteria:
+      contains: ["lending", "APAC", "competitive"]
+    timeout_seconds: 30
+
+  - test_id: "research_technology_trends"
+    input_prompt: "Research emerging AI use cases in fraud detection for financial services"
+    expected_criteria:
+      contains: ["AI", "fraud", "detection"]
+    timeout_seconds: 30

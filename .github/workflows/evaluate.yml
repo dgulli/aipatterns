@@ -1,0 +1,56 @@
+name: Evaluate Agents
+
+on:
+  workflow_dispatch:
+    inputs:
+      test_cases:
+        description: "Path to test case YAML"
+        required: true
+        default: "src/evaluation/test_cases/foundational.yaml"
+      agent_engine_id:
+        description: "Agent Engine resource ID"
+        required: true
+      agent_engine_resource_name:
+        description: "Full Vertex AI resource name for platform eval (projects/P/locations/L/reasoningEngines/R)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+  REGION: us-central1
+
+jobs:
+  evaluate:
+    name: Run Evaluation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+
+      - name: Install dependencies
+        run: uv sync
+
+      - uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.CI_SERVICE_ACCOUNT }}
+
+      - name: Run evaluation
+        run: |
+          : "${PROJECT_ID:?Set vars.GCP_PROJECT_ID in GitHub repository/environment variables}"
+          PLATFORM_EVAL_ARGS=""
+          if [[ "${{ secrets.PLATFORM_EVAL_ENABLED }}" != "" && "${{ inputs.agent_engine_resource_name }}" != "" ]]; then
+            PLATFORM_EVAL_ARGS="--platform-eval --agent-engine-resource-name ${{ inputs.agent_engine_resource_name }} --staging-bucket ${{ vars.EVAL_STAGING_BUCKET }}"
+          fi
+          uv run python scripts/run_evaluation.py \
+            --test-cases ${{ inputs.test_cases }} \
+            --agent-engine-id ${{ inputs.agent_engine_id }} \
+            --project-id ${{ env.PROJECT_ID }} \
+            --region ${{ env.REGION }} \
+            $PLATFORM_EVAL_ARGS

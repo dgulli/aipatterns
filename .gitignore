@@ -1,0 +1,59 @@
+# AI assistant config
+.claude/
+
+# MemPalace (local palace data + config)
+mempalace.yaml
+entities.json
+.mempalace/
+chroma.sqlite3
+chroma.sqlite3-*
+.chroma/
+
+# Desloppify local state
+.desloppify/
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.backup
+*.tfvars
+!*.tfvars.example
+.terraform.lock.hcl
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.eggs/
+*.egg
+.venv/
+venv/
+.env
+
+# Testing
+.pytest_cache/
+.coverage
+htmlcov/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Secrets
+*.pem
+*.key
+credentials.json
+service-account*.json
+CLAUDE.md
+firebase-debug.log
+.specify/init-options.json

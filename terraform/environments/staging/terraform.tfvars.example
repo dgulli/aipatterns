@@ -1,0 +1,33 @@
+# Staging environment variables — reference for deploying into an
+# EXISTING VPC (single-project or Shared VPC topology).
+#
+# End-to-end walkthrough: specs/010-shared-vpc-support/quickstart.md
+
+# --- Required ---
+
+project_id        = "my-staging-project"
+network_self_link = "projects/my-staging-project/global/networks/main-vpc"
+
+# --- Optional ---
+
+region          = "us-central1"
+psc_subnet_cidr = "10.0.1.0/28"
+gemini_app_id   = ""
+
+# --- Shared VPC ---
+# Leave host_project_id empty for single-project setups.
+# Set to the host project ID when using Shared VPC — the PSC subnet,
+# PSC firewall, and private DNS zone will be created in the host
+# project, plus cross-project IAM grants for the Vertex AI SA.
+host_project_id = ""
+
+# Example — full Shared VPC configuration:
+#   project_id        = "my-service-project"
+#   host_project_id   = "my-vpc-host-project"
+#   network_self_link = "projects/my-vpc-host-project/global/networks/main-vpc"
+
+# --- VPC Service Controls (required only if enabling the vpc_sc module) ---
+# project_number            = "123456789012"
+# access_policy_id          = "accessPolicies/123456789"
+# access_level_name         = "accessPolicies/123456789/accessLevels/corporate_network"
+# reasoning_engine_sa_email = "service-123456789012@gcp-sa-aiplatform-re.iam.gserviceaccount.com"

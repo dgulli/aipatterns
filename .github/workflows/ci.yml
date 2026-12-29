@@ -1,0 +1,132 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+  REGION: us-central1
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+
+      - name: Install dependencies
+        run: uv sync --dev
+
+      - name: Ruff check
+        run: uv run ruff check src/ scripts/ tests/ .github/
+
+      - name: Ruff format check
+        run: uv run ruff format --check src/ scripts/ tests/ .github/
+
+      - name: Shellcheck
+        run: find scripts/ -name '*.sh' -exec shellcheck {} +
+
+  terraform:
+    name: Terraform Validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.5"
+
+      - name: Terraform fmt check
+        run: terraform fmt -check -recursive terraform/
+
+      - name: Terraform validate (modules)
+        run: |
+          for module_dir in terraform/modules/*/; do
+            echo "Validating ${module_dir}..."
+            terraform -chdir="${module_dir}" init -backend=false -input=false
+            terraform -chdir="${module_dir}" validate
+          done
+
+      - name: Terraform validate (sandbox environment)
+        run: |
+          terraform -chdir=terraform/environments/sandbox init -backend=false -input=false
+          terraform -chdir=terraform/environments/sandbox validate
+
+  guardrails:
+    name: Security Guardrails
+    runs-on: ubuntu-latest
+    needs: [lint]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+
+      - name: Install dependencies
+        run: uv sync
+
+      - name: Pattern verification
+        run: uv run python .github/actions/guardrails/pattern_verifier.py
+
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    needs: [lint, guardrails]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+
+      - name: Install dependencies
+        run: uv sync --dev
+
+      - name: Run tests
+        run: uv run pytest tests/ -v --tb=short -x
+
+  terraform-plan:
+    name: Terraform Plan
+    runs-on: ubuntu-latest
+    needs: [terraform]
+    if: github.event_name == 'pull_request'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+
+      - name: Check for GCP credentials
+        id: check-creds
+        run: |
+          if [ -n "${{ secrets.WIF_PROVIDER }}" ] && [ -n "${{ vars.GCP_PROJECT_ID }}" ]; then
+            echo "has_creds=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_creds=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping terraform plan — WIF_PROVIDER secret or GCP_PROJECT_ID variable not configured"
+          fi
+
+      - uses: google-github-actions/auth@v2
+        if: steps.check-creds.outputs.has_creds == 'true'
+        with:
+          workload_identity_provider: ${{ secrets.WIF_PROVIDER }}
+          service_account: ${{ secrets.CI_SERVICE_ACCOUNT }}
+
+      - name: Terraform plan
+        if: steps.check-creds.outputs.has_creds == 'true'
+        run: |
+          cd terraform/environments/dev
+          terraform init
+          terraform plan \
+            -var="project_id=${{ env.PROJECT_ID }}" \
+            -var="region=${{ env.REGION }}" \
+            -var="network_self_link=projects/${{ env.PROJECT_ID }}/global/networks/default" \
+            -no-color

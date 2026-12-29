@@ -1,0 +1,18 @@
+test_cases:
+  - test_id: "drafting_simple_memo"
+    input_prompt: "Draft a summary memo from the Q4 financial report in SharePoint site finance-docs"
+    expected_criteria:
+      contains: ["memo", "Q4", "financial"]
+    timeout_seconds: 30
+
+  - test_id: "drafting_multi_source"
+    input_prompt: "Create a compliance report combining data from the risk-assessments and audit-findings SharePoint folders"
+    expected_criteria:
+      contains: ["compliance", "risk", "audit"]
+    timeout_seconds: 30
+
+  - test_id: "drafting_with_review"
+    input_prompt: "Draft and review a client onboarding checklist from the templates folder"
+    expected_criteria:
+      contains: ["onboarding", "checklist"]
+    timeout_seconds: 30

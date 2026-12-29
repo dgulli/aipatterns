@@ -1,0 +1,24 @@
+test_cases:
+  - test_id: "conversational_data_lookup"
+    input_prompt: "What is the current balance for account 12345?"
+    expected_criteria:
+      contains: ["account", "balance"]
+    timeout_seconds: 30
+
+  - test_id: "conversational_task_execution"
+    input_prompt: "Submit the monthly compliance report for March 2026"
+    expected_criteria:
+      contains: ["compliance", "report", "submit"]
+    timeout_seconds: 30
+
+  - test_id: "conversational_routing_ambiguous"
+    input_prompt: "I need help with my account"
+    expected_criteria:
+      contains: ["account"]
+    timeout_seconds: 30
+
+  - test_id: "conversational_multi_step"
+    input_prompt: "Look up the latest transaction for client ABC Corp and then flag it for review"
+    expected_criteria:
+      contains: ["transaction", "review"]
+    timeout_seconds: 30

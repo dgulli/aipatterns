@@ -1,0 +1,8 @@
+[project]
+name = "aipatterns-archetype-drafting"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+    "google-adk>=2.12.0",
+    "google-cloud-aiplatform[agent_engines,adk]>=1.156.0",
+]

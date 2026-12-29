@@ -1,0 +1,5 @@
+project_id        = "my-gcp-project"
+region            = "us-central1"
+network_self_link = "projects/my-gcp-project/global/networks/default"
+psc_subnet_cidr   = "10.0.1.0/28"
+gemini_app_id     = ""

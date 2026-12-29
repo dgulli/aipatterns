@@ -1,0 +1,8 @@
+name: sandbox-ma-content-authz-ext
+service: modelarmor.${REGION}.rep.googleapis.com
+failOpen: false
+timeout: 1s
+metadata:
+  model_armor_settings: >
+    [{"response_template_id": "projects/${PROJECT_ID}/locations/${REGION}/templates/${MODEL_ARMOR_TEMPLATE_ID}",
+      "request_template_id":  "projects/${PROJECT_ID}/locations/${REGION}/templates/${MODEL_ARMOR_TEMPLATE_ID}"}]

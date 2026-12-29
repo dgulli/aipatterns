@@ -1,0 +1,9 @@
+[project]
+name = "aipatterns-integration-generic-ui"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi",
+    "uvicorn",
+    "google-cloud-aiplatform[agent_engines,adk]>=1.156.0",
+]

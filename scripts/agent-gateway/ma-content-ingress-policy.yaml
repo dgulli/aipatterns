@@ -1,0 +1,10 @@
+name: sandbox-ma-content-ingress-policy
+target:
+  resources:
+    - projects/${PROJECT_ID}/locations/${REGION}/agentGateways/sandbox-ingress-gateway
+policyProfile: CONTENT_AUTHZ
+action: CUSTOM
+customProvider:
+  authzExtension:
+    resources:
+      - projects/${PROJECT_ID}/locations/${REGION}/authzExtensions/sandbox-ma-content-authz-ext

@@ -1,0 +1,6 @@
+# Sandbox environment — copy to terraform.tfvars and fill in your project ID.
+# See README.md for full deployment instructions and Agent Gateway activation steps.
+
+project_id           = "your-gcp-project-id"
+region               = "us-central1"
+enable_agent_gateway = false # set true to provision Agent Gateway (GA) via terraform/modules/agent-gateway
