@@ -94,11 +94,13 @@ def test_real_agentplatform_and_adkapp_signatures():
 
 
 def test_deploy_config_validates_against_real_agent_runtime_config():
-    """_build_deploy_config passes real AgentRuntimeConfig Pydantic validation."""
-    config = _build_deploy_config(
+    """PSC, Gateway, and identity-only configs validate against AgentRuntimeConfig."""
+    from scripts.deploy_agent import _build_identity_only_config
+
+    psc_config = _build_deploy_config(
         agent_dir=Path("src/archetypes/foundational"),
-        display_name="Contract Validation Agent",
-        description="Validates real SDK schema",
+        display_name="Contract Validation PSC Agent",
+        description="Validates real SDK schema with PSC",
         req_file="src/archetypes/foundational/requirements.txt",
         network_attachment="projects/p/regions/us-central1/networkAttachments/na-1",
         dns_domain="agents.internal.",
@@ -111,15 +113,43 @@ def test_deploy_config_validates_against_real_agent_runtime_config():
         cpu="2",
         memory="4Gi",
         container_concurrency=8,
-        model_location="us-central1",
+        model_location="global",
+        labels={"team": "platform", "environment": "dev"},
+    )
+    validated_psc = ap_types.AgentRuntimeConfig.model_validate(psc_config)
+    assert validated_psc.display_name == "Contract Validation PSC Agent"
+    assert validated_psc.identity_type == ap_types.IdentityType.AGENT_IDENTITY
+    assert validated_psc.container_concurrency == 8
+    assert validated_psc.env_vars["GOOGLE_CLOUD_LOCATION"] == "global"
+    assert validated_psc.labels == {"team": "platform", "environment": "dev"}
+
+    gw_config = _build_deploy_config(
+        agent_dir=Path("src/archetypes/foundational"),
+        display_name="Contract Validation Gateway Agent",
+        description="Validates real SDK schema with Agent Gateway",
+        req_file="src/archetypes/foundational/requirements.txt",
+        network_attachment=None,
+        dns_domain=None,
+        dns_target_project=None,
+        dns_target_network=None,
+        min_instances=1,
+        max_instances=3,
+        enable_telemetry=True,
+        model_location="global",
         ingress_gateway="projects/p/locations/us-central1/agentGateways/in-gw",
         egress_gateway="projects/p/locations/us-central1/agentGateways/out-gw",
     )
-    validated = ap_types.AgentRuntimeConfig.model_validate(config)
-    assert validated.display_name == "Contract Validation Agent"
-    assert validated.identity_type == ap_types.IdentityType.AGENT_IDENTITY
-    assert validated.container_concurrency == 8
-    assert validated.env_vars["GOOGLE_CLOUD_LOCATION"] == "us-central1"
+    validated_gw = ap_types.AgentRuntimeConfig.model_validate(gw_config)
+    assert validated_gw.agent_gateway_config is not None
+
+    id_only_config = _build_identity_only_config(
+        display_name="Identity Bootstrap Agent",
+        labels={"team": "platform"},
+    )
+    validated_id_only = ap_types.AgentRuntimeConfig.model_validate(id_only_config)
+    assert validated_id_only.identity_type == ap_types.IdentityType.AGENT_IDENTITY
+    assert validated_id_only.source_packages is None
+    assert validated_id_only.labels == {"team": "platform"}
 
 
 def test_run_evaluation_query_fn_uses_keyword_name_and_parses_dict_events():

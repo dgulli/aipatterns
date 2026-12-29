@@ -24,7 +24,7 @@ Cloud Run has two label locations: the **service** and the **revision template**
 
 ### Why REST PATCH for Reasoning Engines
 
-The Vertex AI SDK wrapper for Reasoning Engine creation does not expose a `labels` parameter. Labels are applied post-deployment via `scripts/label_agent.py`, which PATCHes the Reasoning Engine resource using the Vertex AI REST API:
+`scripts/deploy_agent.py` supports passing FinOps labels directly at deploy time via repeatable `--label key=value` flags (`AgentRuntimeConfig.labels`). For existing Reasoning Engines, `scripts/label_agent.py` provides a standalone backfill and re-label helper that PATCHes labels via the Vertex AI REST API without redeploying agent code:
 
 ```
 PATCH https://{region}-aiplatform.googleapis.com/v1/projects/{project}/locations/{region}/reasoningEngines/{id}?updateMask=labels

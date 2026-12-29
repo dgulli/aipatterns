@@ -95,7 +95,7 @@ A GCP networking feature that creates private endpoints for Google services insi
 A technique where an LLM retrieves relevant documents from an external source before generating a response. In this project, RAG is implemented via MCP tools that fetch content from SharePoint or other data sources.
 
 **ReasoningEngine**
-The GCP API resource name for an Agent Engine deployment. When you deploy an agent, you get back a resource like `projects/my-project/locations/australia-southeast1/reasoningEngines/12345`. This is the handle used for invocation and registration.
+The GCP API resource name for an Agent Engine deployment. When you deploy an agent, you get back a resource like `projects/my-project/locations/us-central1/reasoningEngines/12345`. This is the handle used for invocation and registration.
 
 **ruff**
 A fast Python linter and formatter written in Rust. Used in CI for both linting (`ruff check`) and format checking (`ruff format --check`). Replaces flake8, isort, and black in a single tool.

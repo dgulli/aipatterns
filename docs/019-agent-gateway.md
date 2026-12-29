@@ -100,7 +100,7 @@ When this branch was originally created in April 2026 under `hashicorp/google ~>
 
 - Agent Gateway APIs enabled (`networkservices.googleapis.com`, `networksecurity.googleapis.com`, `iap.googleapis.com`) — Agent Gateway reached GA in June 2026 (no Private Preview allowlist required).
 - `gcloud beta` component installed if using the CLI fallback (`scripts/agent-gateway/deploy.sh`); prefer `terraform/modules/agent-gateway/` for declarative deployments.
-- Agent Registry populated with the Reasoning Engine and MCP server (issue #49, merged in branch `020-agent-registry`).
+- Agent Registry populated with the Reasoning Engine and MCP server (see `docs/020-agent-registry.md`).
 - Model Armor template deployed in sandbox (deployed by `terraform/modules/model-armor/`).
 
 ### Deploying via CI

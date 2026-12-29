@@ -8,9 +8,9 @@ and introduces an explicit **Binding** resource that formally connects the found
 
 Two things become possible once both are in place:
 
-- **Agent Gateway governance** (issue #48) — Agent Gateway can enforce egress policy only when
+- **Agent Gateway governance** — Agent Gateway can enforce egress policy only when
   a Binding declares which MCP servers an agent is allowed to call.
-- **Agent Observability topology view** (issue #50) — the topology graph requires both parties
+- **Agent Observability topology view** — the topology graph requires both parties
   to be registered and linked by a Binding.
 
 **Auto-registration** of Reasoning Engines is triggered simply by enabling the

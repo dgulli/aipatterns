@@ -103,7 +103,7 @@ the existing `register-agent` job's `if: vars.GEMINI_APP_ID != ''`.
 
 ### Configurable location parameter
 
-`scripts/register_mcp_server.py` defaults `--location` to `global`, while `.github/workflows/deploy.yml` defaults `vars.AGENT_REGISTRY_LOCATION` to `australia-southeast1` (matching the repo's primary deployment region). Override `vars.AGENT_REGISTRY_LOCATION` to target any supported single region or `global` as required by your architecture and risk assessment.
+`scripts/register_mcp_server.py` defaults `--location` to `global`, while `.github/workflows/deploy.yml` defaults `vars.AGENT_REGISTRY_LOCATION` to `us-central1` (matching the repo's primary deployment region). Override `vars.AGENT_REGISTRY_LOCATION` to target any supported single region or `global` as required by your architecture and risk assessment.
 
 ---
 

@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Pattern verifier guardrail for CI.
 
-Scans Python source files in agent directories to verify:
-1. Only approved Gemini model IDs are used
-2. Model Armor sanitization is referenced where LLM calls exist
-3. No hardcoded API keys or secrets
+Scans Python source files under src/ and scripts/ via AST to verify:
+1. Only approved Gemini model IDs are used (per constitution Model Currency)
+2. No hardcoded API keys or secret literals are committed
+
+Model Armor enforcement is validated separately via model_armor_check.py,
+Agent Gateway CONTENT_AUTHZ policies, and project-level Model Armor floor
+settings.
 
 Exit code 0 = pass, 1 = violations found.
 """

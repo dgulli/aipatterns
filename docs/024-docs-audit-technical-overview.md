@@ -1,7 +1,7 @@
 # Branch: 024-docs-audit-technical-overview
 
 **Issue**: item #58 — Audit docs/technical-overview/ against codebase
-**Motivating example**: PR #57 — `auth.py` was described as a placeholder when it was already a real OIDC verifier.
+**Motivating example**: `auth.py` was previously described as a placeholder when it was already a real OIDC verifier (fixed in branch `023-fix-interaction-patterns-auth-docs`).
 
 ## What this branch fixes
 
@@ -23,13 +23,13 @@ A systematic audit of all 11 chapters, the README, and the glossary in `docs/tec
 | 05 Archetypes | F01 | HIGH | Drafting tool names wrong: `fetch_sharepoint_document` → `mcp_fetch_document`, `list_sharepoint_files` → `mcp_list_files` |
 | 05 Archetypes | F02 | HIGH | Conversational tool name wrong: `mcp_data_query` → `mcp_query_data` |
 | 05 Archetypes | F11 | LOW | `VertexAiSessionService`/`VertexAiMemoryBankService` not mentioned |
-| 06 Interaction Patterns | — | — | Fixed in PR #57; verified clean |
+| 06 Interaction Patterns | — | — | Fixed in branch `023-fix-interaction-patterns-auth-docs`; verified clean |
 | 07 CI/CD and Guardrails | F04 | HIGH | Deploy pipeline described as "three jobs"; actual deploy.yml has 6 jobs |
 | 07 CI/CD and Guardrails | F06 | MEDIUM | Model Armor check implied to run in CI guardrails job; actually local-only via `security_scan.sh` |
 | 08 Security | — | — | Minor omission noted (agentregistry API enablement not mentioned); deferred to ch10 |
 | 09 Testing | F05 | HIGH | `test_deploy_agent.py` does not exist; actual file is `test_deploy.py` |
 | 09 Testing | F07 | MEDIUM | 3 contract tests completely undocumented (`test_deploy_config.py`, `test_mcp_server_registration_api.py`, `test_platform_eval.py`) |
-| 09 Testing | F10 | LOW | `test_integrations_auth.py` (added in PR #57) not reflected |
+| 09 Testing | F10 | LOW | `test_integrations_auth.py` (added in branch `023`) not reflected |
 | 09 Testing | F12 | LOW | 6 integration tests not in the test matrix |
 | 10 Platform Services | — | — | All claims verified correct; no changes needed |
 | README | — | — | All links and descriptions verified correct; no changes needed |
@@ -95,7 +95,7 @@ req_file.write_text(result.stdout)
 
 **After**: Added entries for `test_deploy_config.py`, `test_mcp_server_registration_api.py`, and `test_platform_eval.py` with descriptions of what each validates.
 
-**Before**: `test_integrations_auth.py` (10 tests added in PR #57) was entirely absent.
+**Before**: `test_integrations_auth.py` (10 tests added in branch `023`) was entirely absent.
 
 **After**: Added section describing the 10 tests covering `verify_google_id_token`, `verify_service_token`, and `validate_token`; added row to test matrix.
 

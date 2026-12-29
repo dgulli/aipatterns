@@ -1,7 +1,9 @@
-"""CLI to apply FinOps labels to a deployed Vertex AI Reasoning Engine.
+"""CLI to backfill or re-apply FinOps labels on an existing Agent Runtime.
 
-The Vertex AI SDK does not expose a labels parameter on Reasoning Engine
-creation, so this script PATCHes labels onto an existing engine via REST.
+``scripts/deploy_agent.py`` accepts ``--label key=value`` directly at deploy
+time via ``AgentRuntimeConfig.labels``. Use this script as a standalone helper
+to backfill or update FinOps labels on already-deployed Reasoning Engines via
+REST PATCH without redeploying agent code.
 """
 
 import argparse

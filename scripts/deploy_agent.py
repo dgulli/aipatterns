@@ -191,6 +191,44 @@ def _resolve_entrypoint(agent_dir: Path) -> tuple[list[str], str, str]:
     return [str(agent_dir)], f"{agent_dir.name}.{mod_suffix}", obj_name
 
 
+def _parse_labels(raw_labels: list[str] | None) -> dict[str, str]:
+    """Parse repeatable --label key=value CLI arguments into a dict."""
+    labels: dict[str, str] = {}
+    for item in raw_labels or []:
+        if "=" not in item:
+            raise ValueError(f"Invalid label {item!r}: expected 'key=value' format.")
+        key, value = item.split("=", 1)
+        key = key.strip()
+        value = value.strip()
+        if not key or not value:
+            raise ValueError(
+                f"Invalid label {item!r}: both key and value must be non-empty."
+            )
+        labels[key] = value
+    return labels
+
+
+def _build_identity_only_config(
+    display_name: str,
+    description: str = "",
+    labels: dict[str, str] | None = None,
+) -> dict:
+    """Build a code-free config to mint an Agent Identity SPIFFE principal first.
+
+    Used in the VPC-SC perimeter-first bootstrap flow so operators can
+    allowlist the minted SPIFFE principal before pushing code via
+    ``client.runtimes.update()``.
+    """
+    config: dict = {
+        "display_name": display_name,
+        "description": description or f"Identity-only runtime for {display_name}",
+        "identity_type": types.IdentityType.AGENT_IDENTITY,
+    }
+    if labels:
+        config["labels"] = dict(labels)
+    return config
+
+
 def _build_deploy_config(
     agent_dir: Path,
     display_name: str,
@@ -210,12 +248,28 @@ def _build_deploy_config(
     model_location: str | None = None,
     ingress_gateway: str | None = None,
     egress_gateway: str | None = None,
+    labels: dict[str, str] | None = None,
 ) -> dict:
-    """Build the deploy config dict for runtimes.create().
+    """Build the deploy config dict for runtimes.create() / runtimes.update().
 
     Returns a config that always includes identity_type = AGENT_IDENTITY,
     ADK class_methods, and never includes service_account.
+
+    Raises:
+        ValueError: If both ``network_attachment`` (PSC interface) and an
+            Agent Gateway (``ingress_gateway`` / ``egress_gateway``) are set.
+            Agent Runtime rejects combining ``psc_interface_config`` and
+            ``agent_gateway_config`` on the same agent with INVALID_ARGUMENT.
     """
+    if network_attachment and (ingress_gateway or egress_gateway):
+        raise ValueError(
+            "psc_interface_config (--network-attachment) and "
+            "agent_gateway_config (--ingress-gateway / --egress-gateway) "
+            "are mutually exclusive on a single Agent Runtime instance. "
+            "For gateway-governed private VPC egress, configure an "
+            "AgentConnectivityTemplate on the egress Agent Gateway instead."
+        )
+
     source_packages, entrypoint_module, entrypoint_object = _resolve_entrypoint(
         agent_dir
     )
@@ -233,6 +287,9 @@ def _build_deploy_config(
         "max_instances": max_instances,
         "identity_type": types.IdentityType.AGENT_IDENTITY,
     }
+
+    if labels:
+        config["labels"] = dict(labels)
 
     if model_location:
         config.setdefault("env_vars", {})["GOOGLE_CLOUD_LOCATION"] = model_location
@@ -285,6 +342,37 @@ def _build_deploy_config(
     return config
 
 
+def create_identity_only_runtime(
+    project_id: str,
+    region: str,
+    display_name: str,
+    description: str = "",
+    labels: dict[str, str] | None = None,
+) -> tuple[str, str]:
+    """Create an identity-only Agent Runtime without deploying code.
+
+    Returns:
+        Tuple of ``(resource_name, effective_identity)``.
+    """
+    import agentplatform
+
+    client = agentplatform.Client(project=project_id, location=region)
+    config = _build_identity_only_config(
+        display_name=display_name,
+        description=description,
+        labels=labels,
+    )
+    print(f"Creating identity-only runtime {display_name}...")
+    remote_agent = client.runtimes.create(config=config)
+    resource_name = remote_agent.api_resource.name
+    spec = getattr(remote_agent.api_resource, "spec", None)
+    effective_identity = getattr(spec, "effective_identity", "") or ""
+    print(f"Created identity-only runtime: {resource_name}")
+    if effective_identity:
+        print(f"Effective identity: {effective_identity}")
+    return resource_name, effective_identity
+
+
 def deploy_agent(
     agent_dir: str,
     project_id: str,
@@ -305,12 +393,21 @@ def deploy_agent(
     model_location: str = "global",
     ingress_gateway: str | None = None,
     egress_gateway: str | None = None,
+    labels: dict[str, str] | None = None,
+    update_resource_name: str | None = None,
 ) -> str:
     """Deploy an agent from source files to Agent Runtime.
+
+    When ``update_resource_name`` is provided, updates that existing runtime
+    in place via ``client.runtimes.update()`` (preserving its SPIFFE Agent
+    Identity principal). Otherwise creates a new runtime via
+    ``client.runtimes.create()``.
 
     Returns the reasoning engine resource name.
     """
     import agentplatform
+
+    from src.integrations.common import resolve_agent_resource_name
 
     agent_path = Path(agent_dir)
     if not agent_path.exists():
@@ -340,10 +437,20 @@ def deploy_agent(
             model_location=model_location,
             ingress_gateway=ingress_gateway,
             egress_gateway=egress_gateway,
+            labels=labels,
         )
 
-        print(f"Deploying {display_name} from {agent_dir}...")
-        remote_agent = client.runtimes.create(config=config)
+        if update_resource_name:
+            target_name = resolve_agent_resource_name(
+                update_resource_name,
+                project=project_id,
+                region=region,
+            )
+            print(f"Updating {target_name} from {agent_dir}...")
+            remote_agent = client.runtimes.update(name=target_name, config=config)
+        else:
+            print(f"Deploying {display_name} from {agent_dir}...")
+            remote_agent = client.runtimes.create(config=config)
 
         resource_name = remote_agent.api_resource.name
         print(f"Deployed: {resource_name}")
@@ -357,8 +464,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Deploy ADK agent to Agent Runtime")
     parser.add_argument(
         "--agent-dir",
-        required=True,
-        help="Agent source directory",
+        default=None,
+        help="Agent source directory (required unless --identity-only is set).",
     )
     parser.add_argument("--project-id", required=True)
     parser.add_argument(
@@ -422,6 +529,30 @@ def main() -> None:
         help="Optional Agent-to-Anywhere Agent Gateway resource ID.",
     )
     parser.add_argument(
+        "--label",
+        action="append",
+        dest="labels",
+        default=None,
+        help="FinOps label in key=value format (repeatable).",
+    )
+    parser.add_argument(
+        "--identity-only",
+        action="store_true",
+        default=False,
+        help=(
+            "Create a code-free Agent Runtime to mint a SPIFFE Agent Identity "
+            "principal inside a VPC-SC perimeter before pushing code."
+        ),
+    )
+    parser.add_argument(
+        "--update-resource-name",
+        default=None,
+        help=(
+            "Existing Reasoning Engine ID or full resource name to update in "
+            "place via client.runtimes.update() (preserves SPIFFE identity)."
+        ),
+    )
+    parser.add_argument(
         "--agent-engine-id",
         default=None,
         help="Reasoning engine ID to set as AGENT_ENGINE_ID env var in the deployment.",
@@ -434,6 +565,31 @@ def main() -> None:
     )
 
     args = parser.parse_args()
+
+    try:
+        labels = _parse_labels(args.labels)
+    except ValueError as exc:
+        parser.error(str(exc))
+
+    if args.identity_only:
+        if args.update_resource_name:
+            parser.error(
+                "--identity-only cannot be combined with --update-resource-name."
+            )
+        resource_name, effective_identity = create_identity_only_runtime(
+            project_id=args.project_id,
+            region=args.region,
+            display_name=args.display_name,
+            description=args.description,
+            labels=labels or None,
+        )
+        print(f"RESOURCE_NAME={resource_name}")
+        if effective_identity:
+            print(f"EFFECTIVE_IDENTITY={effective_identity}")
+        return
+
+    if not args.agent_dir:
+        parser.error("--agent-dir is required unless --identity-only is set.")
 
     resource_name = deploy_agent(
         agent_dir=args.agent_dir,
@@ -455,6 +611,8 @@ def main() -> None:
         model_location=args.model_location,
         ingress_gateway=args.ingress_gateway,
         egress_gateway=args.egress_gateway,
+        labels=labels or None,
+        update_resource_name=args.update_resource_name,
     )
 
     print(f"RESOURCE_NAME={resource_name}")

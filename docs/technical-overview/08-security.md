@@ -268,16 +268,18 @@ The critical property: no long-lived secrets cross any boundary. WIF handles GCP
 
 ## Agent Identity SPIFFE principals in VPC-SC
 
-When an Agent Identity agent is deployed, the platform assigns it a SPIFFE principal:
+> **CRITICAL (Perimeter-First Order):** Place the project inside the VPC-SC perimeter **before** creating any Agent Runtime instance. An agent deployed before the project joins the perimeter will not be secured by VPC Service Controls and retains access to the public internet.
+
+Use the perimeter-first bootstrap sequence:
+
+1. Apply Terraform with `module "vpc_sc"` enabled and `agent_identity_principals = []`.
+2. Create an identity-only Agent Runtime (`scripts/deploy_agent.py --identity-only`) to mint its SPIFFE principal without deploying code:
 
 ```
 principal://agents.global.org-{ORG_ID}.system.id.goog/resources/aiplatform/projects/{PROJECT_NUM}/locations/{REGION}/reasoningEngines/{AGENT_ID}
 ```
 
-This principal must be allowlisted in the VPC-SC perimeter before the agent can reach
-`aiplatform.googleapis.com` APIs inside the perimeter. The `vpc-sc` module accepts an optional
-`agent_identity_principals` variable (list, default `[]`) that generates a dynamic ingress
-policy for each principal:
+3. Allowlist the minted principal in `terraform.tfvars` (or use a coarser `principalSet://` scope if your policy permits all agents in the project/location) and re-apply Terraform:
 
 ```hcl
 module "vpc_sc" {
@@ -287,16 +289,16 @@ module "vpc_sc" {
 }
 ```
 
-Set in `terraform.tfvars` after the first agent deploy:
-
 ```hcl
 agent_identity_principals = [
-  "principal://agents.global.org-123456789.system.id.goog/resources/aiplatform/projects/987654321/locations/australia-southeast1/reasoningEngines/1234567890",
+  "principal://agents.global.org-123456789.system.id.goog/resources/aiplatform/projects/987654321/locations/us-central1/reasoningEngines/1234567890",
 ]
 ```
 
+4. Push agent code into the existing runtime in place via `scripts/deploy_agent.py --update-resource-name <RESOURCE_NAME> --agent-dir ...` (`client.runtimes.update()`). Recreating (deleting and creating a new runtime) mints a new SPIFFE principal and invalidates the existing VPC-SC allowlist entry until Terraform is updated and re-applied.
+
 When the list is empty (the default), no additional ingress rules are generated — the module
-is backward compatible with environments that have not yet deployed an Agent Identity agent.
+is backward compatible with environments that have not yet provisioned an Agent Identity runtime.
 
 > **GA (June 2026):** VPC-SC support for Agent Identity SPIFFE principals reached General Availability on June 29, 2026.
 

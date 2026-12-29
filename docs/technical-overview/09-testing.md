@@ -184,7 +184,7 @@ Tests the `build_registration_url()` function from `src/agent_registration/auth.
 
 ### tests/unit/test_integrations_auth.py
 
-Tests all key paths in `src/integrations/auth` — the shared OIDC verification module used by both Generic UI and Headless integrations (added in PR #57):
+Tests all key paths in `src/integrations/auth` — the shared OIDC verification module used by both Generic UI and Headless integrations:
 
 **What it covers:**
 - `AUTH_DISABLED=1` returns the dev sentinel without calling `verify_oauth2_token`

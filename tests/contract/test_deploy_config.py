@@ -180,3 +180,22 @@ def test_agent_gateway_config_when_provided():
         "client_to_agent_config": {"agent_gateway": ingress},
         "agent_to_anywhere_config": {"agent_gateway": egress},
     }
+
+
+def test_psc_and_agent_gateway_mutually_exclusive():
+    import pytest
+
+    with pytest.raises(ValueError, match="mutually exclusive"):
+        _build_deploy_config(
+            agent_dir=_AGENT_DIR,
+            display_name=_DISPLAY_NAME,
+            description=_DESCRIPTION,
+            req_file=_REQ_FILE,
+            network_attachment="projects/p/regions/us-central1/networkAttachments/na",
+            dns_domain=None,
+            dns_target_project=None,
+            dns_target_network=None,
+            min_instances=_MIN,
+            max_instances=_MAX,
+            egress_gateway="projects/p/locations/us-central1/agentGateways/out-gw",
+        )

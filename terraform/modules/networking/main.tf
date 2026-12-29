@@ -5,6 +5,15 @@
  * Private Service Connect interface with Vertex AI Agent Engine.
  */
 
+terraform {
+  required_providers {
+    google = {
+      source  = "hashicorp/google"
+      version = "~> 7.0"
+    }
+  }
+}
+
 variable "project_id" {
   description = "GCP project ID"
   type        = string
