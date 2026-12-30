@@ -40,6 +40,7 @@ This folder is the Python source root for the AIPatterns repository. It holds th
 |------------------|------|-------------|
 | `__init__.py` | package init | Empty marker — makes `src` an importable Python package. |
 | `agent_registration/` | package | Discovery Engine helpers that register and deregister ADK agents against a Gemini Enterprise app. |
+| `agy_comparison/` | package | Google Antigravity (AGY) Python SDK replicas of the Core 4 ADK patterns for side-by-side benchmarking. |
 | `archetypes/` | package | Catalogue of agent archetypes (conversational, drafting, foundational, research, verification). |
 | `connectors/` | package | External-system connectors (currently `sharepoint/` — a FastMCP server over Microsoft Graph). |
 | `evaluation/` | package | Agent evaluation runner + test-case fixtures used by `tests/evaluation/`. |

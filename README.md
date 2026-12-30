@@ -41,6 +41,7 @@ A reference architecture and reusable catalog of enterprise AI agent building bl
 | **Sessions & Memory** (Agent Runtime `VertexAiSessionService` + `VertexAiMemoryBankService` with in-memory fallback) | ✅ | `src/workflows/core/`, `src/archetypes/conversational/` |
 | **AI as Tools: Generic UI & Headless** (FastAPI sync + async task polling, OIDC auth) | ✅ | `src/integrations/generic_ui/`, `src/integrations/headless/` |
 | **5 Reference AI Archetypes** (Foundational, Drafting, Research, Conversational, Verification) | ✅ | `src/archetypes/` |
+| **ADK vs. Antigravity (AGY) SDK Comparison** (Core 4 replicas + live DeepEval benchmark) | ✅ | `src/agy_comparison/`, `scripts/compare_adk_vs_agy.py`, `docs/adk-vs-agy-sdk-comparison.md` |
 
 ---
 
@@ -173,6 +174,12 @@ AIPatterns/
 │   │   ├── conversational/          # Multi-Agent A2A + Sessions/Memory Bank
 │   │   └── verification/            # Loop + validation tools
 │   │
+│   ├── agy_comparison/            # Antigravity (AGY) SDK replicas of Core 4 patterns
+│   │   ├── foundational.py          # policy.deny_all + BudgetConfig replica
+│   │   ├── verification.py          # @hooks.stop loop guard replica
+│   │   ├── conversational.py        # SubagentConfig + save_dir replica
+│   │   └── graph.py                 # response_schema + Python match router replica
+│   │
 │   ├── connectors/                # External Data Connectors
 │   │   └── sharepoint/              # SharePoint MCP server (FastMCP + WIF + OTel)
 │   │
@@ -206,6 +213,7 @@ AIPatterns/
 │   ├── register_binding.py        # Bind agent to MCP server in Agent Registry (v1 GA)
 │   ├── label_agent.py             # Apply FinOps labels to Reasoning Engine
 │   ├── run_evaluation.py          # Run evaluation suite
+│   ├── compare_adk_vs_agy.py      # Static AST + live DeepEval ADK vs. AGY benchmark
 │   ├── agent-gateway/             # CLI YAML fallback for Agent Gateway
 │   └── ci/                        # Platform-agnostic CI/CD scripts
 │       ├── lint.sh                  # ruff + shellcheck + terraform fmt/validate
@@ -351,6 +359,7 @@ The [technical overview](docs/technical-overview/README.md) is a 12-chapter guid
 | [09 Testing](docs/technical-overview/09-testing.md) | Test pyramid and contracts |
 | [10 Platform Services](docs/technical-overview/10-platform-services.md) | Agent Identity, Registry, Observability, Gateway |
 | [11 FinOps](docs/technical-overview/11-finops.md) | Labels, quotas, budgets, and context caching |
+| [ADK vs. AGY SDK Comparison](docs/adk-vs-agy-sdk-comparison.md) | Empirical Core 4 comparison, DeepEval scores, token trade-offs, and decision guide |
 | [Glossary](docs/technical-overview/appendix-glossary.md) | Key terms |
 
 ## License

@@ -22,6 +22,10 @@ dev = [
     "pytest>=8.0",
     "ruff>=0.4",
 ]
+agy = [
+    "google-antigravity>=0.1.24",
+    "deepeval>=3.0",
+]
 
 [build-system]
 requires = ["hatchling"]

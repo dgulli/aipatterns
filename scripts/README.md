@@ -16,6 +16,9 @@ entry_points:
     name: scripts/run_evaluation.py
     example: "uv run python scripts/run_evaluation.py --test-cases src/evaluation/test_cases/foundational.yaml --agent-engine-id RESOURCE_ID --project-id my-gcp-project"
   - kind: script
+    name: scripts/compare_adk_vs_agy.py
+    example: "uv run --group agy python scripts/compare_adk_vs_agy.py --live --deepeval --project-id my-gcp-project"
+  - kind: script
     name: scripts/setup-wif.sh
     example: "bash scripts/setup-wif.sh my-gcp-project dgulli/aipatterns"
 depends_on:
@@ -48,6 +51,7 @@ This folder holds the operational glue that takes ADK agents from source code to
 | `register_agent.py` | python script | Registers a deployed reasoning engine with a Gemini Enterprise app through the Discovery Engine API, delegating auth and URL building to `src.agent_registration`. |
 | `deregister_agent.py` | python script | Removes a previously registered agent from a Gemini Enterprise app via `src.agent_registration.deregister.deregister_agent`. |
 | `run_evaluation.py` | python script | Loads YAML test cases, opens a streaming session against a deployed Agent Runtime, and runs `src.evaluation.runner.run_evaluation`; exits non-zero on any failed case. |
+| `compare_adk_vs_agy.py` | python script | Benchmarks the Core 4 ADK agents against their Antigravity (AGY) SDK replicas in `src/agy_comparison/` (static AST SLOC/guardrails, live `gemini-3.8-flash` telemetry, DeepEval Gemini judge metrics, and 12-query `graph` macro-F1). |
 | `setup-wif.sh` | bash script | Idempotently provisions a Workload Identity Federation pool, OIDC provider, CI service account, IAM role bindings, and (optionally) GitHub repo secrets for the `dgulli/aipatterns` repo. |
 | `ci/` | subfolder | Shell wrappers (`deploy.sh`, `lint.sh`, `register.sh`, `security_scan.sh`, `test.sh`, `verify_folder_readmes.sh`) that reproduce CI steps locally. See `scripts/ci/README.md`. |
 
