@@ -379,9 +379,7 @@ async def _run_adk_case(
         if usage is not None:
             model_calls += 1
             prompt_tokens += int(getattr(usage, "prompt_token_count", 0) or 0)
-            cached_tokens += int(
-                getattr(usage, "cached_content_token_count", 0) or 0
-            )
+            cached_tokens += int(getattr(usage, "cached_content_token_count", 0) or 0)
             output_tokens += int(getattr(usage, "candidates_token_count", 0) or 0)
             thoughts_tokens += int(getattr(usage, "thoughts_token_count", 0) or 0)
             total_tokens += int(getattr(usage, "total_token_count", 0) or 0)
@@ -829,9 +827,7 @@ async def _run_adk_agent_single_turn(
         if usage is not None:
             model_calls += 1
             prompt_tokens += int(getattr(usage, "prompt_token_count", 0) or 0)
-            cached_tokens += int(
-                getattr(usage, "cached_content_token_count", 0) or 0
-            )
+            cached_tokens += int(getattr(usage, "cached_content_token_count", 0) or 0)
             output_tokens += int(getattr(usage, "candidates_token_count", 0) or 0)
             thoughts_tokens += int(getattr(usage, "thoughts_token_count", 0) or 0)
             total_tokens += int(getattr(usage, "total_token_count", 0) or 0)
@@ -1089,7 +1085,7 @@ async def run_part2_benchmark(
         multiturn["adk"].append(row)
         print(
             f"  ADK Turn {idx}: lat={lat_ms:.0f}ms prompt={p_tok} "
-            f"cached={c_tok} ({row['cache_hit_ratio']*100:.1f}%) tot={tot_tok}",
+            f"cached={c_tok} ({row['cache_hit_ratio'] * 100:.1f}%) tot={tot_tok}",
             flush=True,
         )
 
@@ -1153,7 +1149,7 @@ async def run_part2_benchmark(
             multiturn["agy"].append(row)
             print(
                 f"  AGY Turn {idx}: lat={lat_ms:.0f}ms prompt={p_tok} "
-                f"cached={c_tok} ({row['cache_hit_ratio']*100:.1f}%) tot={tot_tok}",
+                f"cached={c_tok} ({row['cache_hit_ratio'] * 100:.1f}%) tot={tot_tok}",
                 flush=True,
             )
 
