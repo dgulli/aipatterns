@@ -18,6 +18,7 @@ class RunMetrics:
     cold_start_ms: float = 0.0
     turn_latency_ms: float = 0.0
     prompt_tokens: int = 0
+    cached_tokens: int = 0
     output_tokens: int = 0
     thoughts_tokens: int = 0
     total_tokens: int = 0
@@ -44,6 +45,49 @@ def build_auth_kwargs(
 
     key = api_key or os.getenv("GEMINI_API_KEY")
     return {"api_key": key} if key else {}
+
+
+def resolve_vertex_model_target(
+    *,
+    model: str = DEFAULT_MODEL,
+    project: str,
+    location: str = "global",
+) -> Any:
+    """Build a VertexEndpoint ModelTarget using Python google-auth ADC.
+
+    On Google Workspace domains enforcing Reauth (RAPT), Go's
+    ``golang.org/x/oauth2/google`` inside AGY's ``localharness`` cannot refresh
+    ``authorized_user`` ADC files containing a ``rapt_token`` and fails with
+    ``invalid_rapt``. Refreshing the short-lived bearer token via Python's
+    ``google-auth`` and passing it through ``VertexEndpoint.http_headers``
+    works reliably on both RAPT and standard GCP environments.
+    """
+    import google.auth
+    import google.auth.transport.requests
+    from google.antigravity import ModelTarget, VertexEndpoint
+
+    creds, _ = google.auth.default(
+        scopes=["https://www.googleapis.com/auth/cloud-platform"]
+    )
+    creds.refresh(google.auth.transport.requests.Request())
+    token = creds.token
+    if not token:
+        return model
+
+    base_url = (
+        "https://aiplatform.googleapis.com"
+        if location == "global"
+        else f"https://{location}-aiplatform.googleapis.com"
+    )
+    return ModelTarget(
+        name=model,
+        endpoint=VertexEndpoint(
+            project=project,
+            location=location,
+            base_url=base_url,
+            http_headers={"Authorization": f"Bearer {token}"},
+        ),
+    )
 
 
 def all_builtin_coding_tools() -> list[Any]:
@@ -95,6 +139,7 @@ async def run_agy_turn(config: Any, prompt: str) -> RunMetrics:
 
         usage = getattr(agent.conversation, "total_usage", None)
         prompt_tokens = int(getattr(usage, "prompt_token_count", 0) or 0)
+        cached_tokens = int(getattr(usage, "cached_content_token_count", 0) or 0)
         output_tokens = int(getattr(usage, "candidates_token_count", 0) or 0)
         thoughts_tokens = int(getattr(usage, "thoughts_token_count", 0) or 0)
         total_tokens = int(getattr(usage, "total_token_count", 0) or 0)
@@ -107,6 +152,7 @@ async def run_agy_turn(config: Any, prompt: str) -> RunMetrics:
         cold_start_ms=cold_start_ms,
         turn_latency_ms=turn_latency_ms,
         prompt_tokens=prompt_tokens,
+        cached_tokens=cached_tokens,
         output_tokens=output_tokens,
         thoughts_tokens=thoughts_tokens,
         total_tokens=total_tokens,

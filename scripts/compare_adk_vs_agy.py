@@ -192,6 +192,8 @@ class CaseBenchmarkResult:
     output_tokens: int
     thoughts_tokens: int
     total_tokens: int
+    cached_tokens: int = 0
+    model_calls: int = 0
     tools_called: list[str] = field(default_factory=list)
     expected_tools: list[str] = field(default_factory=list)
     stop_reason: str = "UNSPECIFIED"
@@ -361,9 +363,11 @@ async def _run_adk_case(
     text_parts: list[str] = []
     tools_called: list[str] = []
     prompt_tokens = 0
+    cached_tokens = 0
     output_tokens = 0
     thoughts_tokens = 0
     total_tokens = 0
+    model_calls = 0
     route_label: str | None = None
 
     async for event in runner.run_async(
@@ -373,7 +377,11 @@ async def _run_adk_case(
     ):
         usage = getattr(event, "usage_metadata", None)
         if usage is not None:
+            model_calls += 1
             prompt_tokens += int(getattr(usage, "prompt_token_count", 0) or 0)
+            cached_tokens += int(
+                getattr(usage, "cached_content_token_count", 0) or 0
+            )
             output_tokens += int(getattr(usage, "candidates_token_count", 0) or 0)
             thoughts_tokens += int(getattr(usage, "thoughts_token_count", 0) or 0)
             total_tokens += int(getattr(usage, "total_token_count", 0) or 0)
@@ -412,9 +420,11 @@ async def _run_adk_case(
         "cold_start_ms": cold_start_ms,
         "turn_latency_ms": turn_latency_ms,
         "prompt_tokens": prompt_tokens,
+        "cached_tokens": cached_tokens,
         "output_tokens": output_tokens,
         "thoughts_tokens": thoughts_tokens,
         "total_tokens": total_tokens,
+        "model_calls": model_calls,
         "tools_called": tools_called,
         "stop_reason": "UNSPECIFIED",
         "route_label": route_label,
@@ -430,7 +440,15 @@ async def _run_agy_case(
     """Run a single prompt against an AGY SDK replica and capture telemetry."""
     from google.antigravity.hooks import hooks
 
-    from src.agy_comparison.config import run_agy_turn
+    from src.agy_comparison.config import (
+        DEFAULT_MODEL,
+        resolve_vertex_model_target,
+        run_agy_turn,
+    )
+
+    model_target = resolve_vertex_model_target(
+        model=DEFAULT_MODEL, project=project_id, location=location
+    )
 
     observed_tools: list[str] = []
 
@@ -455,6 +473,7 @@ async def _run_agy_case(
             from src.agy_comparison.foundational import build_foundational_config
 
             cfg = build_foundational_config(
+                model=model_target,
                 use_vertex=True,
                 project=project_id,
                 location=location,
@@ -464,6 +483,7 @@ async def _run_agy_case(
             from src.agy_comparison.verification import build_verification_config
 
             cfg = build_verification_config(
+                model=model_target,
                 use_vertex=True,
                 project=project_id,
                 location=location,
@@ -473,6 +493,7 @@ async def _run_agy_case(
             from src.agy_comparison.conversational import build_conversational_config
 
             cfg = build_conversational_config(
+                model=model_target,
                 use_vertex=True,
                 project=project_id,
                 location=location,
@@ -492,9 +513,11 @@ async def _run_agy_case(
         "cold_start_ms": m.cold_start_ms,
         "turn_latency_ms": m.turn_latency_ms,
         "prompt_tokens": m.prompt_tokens,
+        "cached_tokens": m.cached_tokens,
         "output_tokens": m.output_tokens,
         "thoughts_tokens": m.thoughts_tokens,
         "total_tokens": m.total_tokens,
+        "model_calls": 0,
         "tools_called": tools_called,
         "stop_reason": m.stop_reason,
         "route_label": m.route_label,
@@ -651,9 +674,11 @@ async def run_live_benchmark(
                         cold_start_ms=round(raw["cold_start_ms"], 1),
                         turn_latency_ms=round(raw["turn_latency_ms"], 1),
                         prompt_tokens=raw["prompt_tokens"],
+                        cached_tokens=raw.get("cached_tokens", 0),
                         output_tokens=raw["output_tokens"],
                         thoughts_tokens=raw["thoughts_tokens"],
                         total_tokens=raw["total_tokens"],
+                        model_calls=raw.get("model_calls", 0),
                         tools_called=raw["tools_called"],
                         expected_tools=expected_tools,
                         stop_reason=raw["stop_reason"],
@@ -760,6 +785,448 @@ async def run_live_benchmark(
     }
 
 
+async def _run_adk_agent_single_turn(
+    agent: Any,
+    app_name: str,
+    prompt: str,
+    project_id: str,
+    location: str,
+) -> dict[str, Any]:
+    """Run one prompt against an arbitrary ADK agent via InMemoryRunner."""
+    from google.adk.runners import InMemoryRunner
+    from google.genai import types as genai_types
+
+    os.environ["GOOGLE_GENAI_USE_VERTEXAI"] = "1"
+    os.environ["GOOGLE_CLOUD_PROJECT"] = project_id
+    os.environ["GOOGLE_CLOUD_LOCATION"] = location
+
+    t0 = time.perf_counter()
+    runner = InMemoryRunner(agent=agent, app_name=app_name)
+    session = await runner.session_service.create_session(
+        app_name=app_name, user_id="bench-user"
+    )
+    cold_start_ms = (time.perf_counter() - t0) * 1000.0
+
+    user_msg = genai_types.Content(
+        role="user", parts=[genai_types.Part.from_text(text=prompt)]
+    )
+    t_turn = time.perf_counter()
+    text_parts: list[str] = []
+    tools_called: list[str] = []
+    prompt_tokens = 0
+    cached_tokens = 0
+    output_tokens = 0
+    thoughts_tokens = 0
+    total_tokens = 0
+    model_calls = 0
+
+    async for event in runner.run_async(
+        user_id="bench-user",
+        session_id=session.id,
+        new_message=user_msg,
+    ):
+        usage = getattr(event, "usage_metadata", None)
+        if usage is not None:
+            model_calls += 1
+            prompt_tokens += int(getattr(usage, "prompt_token_count", 0) or 0)
+            cached_tokens += int(
+                getattr(usage, "cached_content_token_count", 0) or 0
+            )
+            output_tokens += int(getattr(usage, "candidates_token_count", 0) or 0)
+            thoughts_tokens += int(getattr(usage, "thoughts_token_count", 0) or 0)
+            total_tokens += int(getattr(usage, "total_token_count", 0) or 0)
+
+        content = getattr(event, "content", None)
+        if content is not None and getattr(content, "parts", None):
+            for part in content.parts:
+                fc = getattr(part, "function_call", None)
+                if fc is not None and getattr(fc, "name", None):
+                    tools_called.append(str(fc.name))
+                txt = getattr(part, "text", None)
+                if isinstance(txt, str) and txt.strip():
+                    text_parts.append(txt)
+
+    return {
+        "response_text": "\n".join(text_parts).strip(),
+        "cold_start_ms": round(cold_start_ms, 1),
+        "turn_latency_ms": round((time.perf_counter() - t_turn) * 1000.0, 1),
+        "prompt_tokens": prompt_tokens,
+        "cached_tokens": cached_tokens,
+        "uncached_prompt_tokens": max(0, prompt_tokens - cached_tokens),
+        "output_tokens": output_tokens,
+        "thoughts_tokens": thoughts_tokens,
+        "total_tokens": total_tokens,
+        "model_calls": model_calls,
+        "tools_called": tools_called,
+    }
+
+
+async def run_part2_benchmark(
+    project_id: str,
+    location: str = "global",
+    run_deepeval: bool = False,
+) -> dict[str, Any]:
+    """Run Part 2 live benchmarks:
+    1. Fair verification loop control (ADK baseline vs ADK+exit_loop vs AGY @hooks.stop)
+    2. 5-turn stateful session with per-turn cached_content_token_count deltas
+    3. 0-tool vs 1-tool vs 4-tool ablation on both SDKs
+    """
+    from google.adk.runners import InMemoryRunner
+    from google.antigravity import Agent
+    from google.genai import types as genai_types
+
+    from src.agy_comparison.config import (
+        DEFAULT_MODEL,
+        resolve_vertex_model_target,
+        run_agy_turn,
+    )
+    from src.agy_comparison.part2 import (
+        ABLATION_PROMPT,
+        FIVE_TURN_PROMPTS,
+        build_adk_ablation_agent,
+        build_adk_multiturn_agent,
+        build_adk_verification_callback_agent,
+        build_adk_verification_exit_loop_agent,
+        build_agy_ablation_config,
+        build_agy_multiturn_config,
+    )
+
+    os.environ["GOOGLE_GENAI_USE_VERTEXAI"] = "1"
+    os.environ["GOOGLE_CLOUD_PROJECT"] = project_id
+    os.environ["GOOGLE_CLOUD_LOCATION"] = location
+    agy_model_target = resolve_vertex_model_target(
+        model=DEFAULT_MODEL, project=project_id, location=location
+    )
+
+    # --- Experiment 1: Verification loop-to-loop ---
+    print("=== Part 2 / Exp 1: Fair Verification Loop Control ===", flush=True)
+    verif_cases = load_test_cases(
+        REPO_ROOT / "src/evaluation/test_cases/verification.yaml"
+    )
+    exp1_variants = (
+        "adk_baseline",
+        "adk_exit_loop",
+        "adk_callback_stop",
+        "agy_stop_hook",
+    )
+    exp1_results: list[CaseBenchmarkResult] = []
+    for variant in exp1_variants:
+        print(f"  Running variant: {variant}", flush=True)
+        for tc in verif_cases:
+            test_id = tc["test_id"]
+            prompt = tc["input_prompt"]
+            criteria = tc.get("expected_criteria", {})
+            expected_tools = EXPECTED_TOOLS.get(test_id, [])
+            try:
+                if variant == "adk_baseline":
+                    raw = await _run_adk_case(
+                        "verification", prompt, project_id, location
+                    )
+                elif variant == "adk_exit_loop":
+                    agent = build_adk_verification_exit_loop_agent()
+                    raw = await _run_adk_agent_single_turn(
+                        agent, "bench_verif_exit", prompt, project_id, location
+                    )
+                elif variant == "adk_callback_stop":
+                    agent = build_adk_verification_callback_agent()
+                    raw = await _run_adk_agent_single_turn(
+                        agent, "bench_verif_cb", prompt, project_id, location
+                    )
+                else:
+                    raw = await _run_agy_case(
+                        "verification", prompt, project_id, location
+                    )
+                passed, details = evaluate_response(raw["response_text"], criteria)
+                res = CaseBenchmarkResult(
+                    pattern="verification",
+                    sdk=variant,
+                    test_id=test_id,
+                    prompt=prompt,
+                    response_text=raw["response_text"],
+                    eval_passed=passed,
+                    eval_details=details,
+                    cold_start_ms=round(raw["cold_start_ms"], 1),
+                    turn_latency_ms=round(raw["turn_latency_ms"], 1),
+                    prompt_tokens=raw["prompt_tokens"],
+                    cached_tokens=raw.get("cached_tokens", 0),
+                    output_tokens=raw["output_tokens"],
+                    thoughts_tokens=raw["thoughts_tokens"],
+                    total_tokens=raw["total_tokens"],
+                    model_calls=raw.get("model_calls", 0),
+                    tools_called=raw["tools_called"],
+                    expected_tools=expected_tools,
+                    stop_reason=raw.get("stop_reason", "UNSPECIFIED"),
+                )
+                print(
+                    f"    [{'PASS' if passed else 'FAIL'}] {variant}:{test_id} "
+                    f"lat={res.turn_latency_ms:.0f}ms tok={res.total_tokens} "
+                    f"cached={res.cached_tokens} calls={res.model_calls} "
+                    f"tools={res.tools_called}",
+                    flush=True,
+                )
+            except Exception as exc:
+                res = CaseBenchmarkResult(
+                    pattern="verification",
+                    sdk=variant,
+                    test_id=test_id,
+                    prompt=prompt,
+                    response_text="",
+                    eval_passed=False,
+                    eval_details=f"Error: {exc}",
+                    cold_start_ms=0.0,
+                    turn_latency_ms=0.0,
+                    prompt_tokens=0,
+                    output_tokens=0,
+                    thoughts_tokens=0,
+                    total_tokens=0,
+                    expected_tools=expected_tools,
+                    error=str(exc),
+                )
+                print(f"    [ERROR] {variant}:{test_id}: {exc}", flush=True)
+            exp1_results.append(res)
+
+    if run_deepeval:
+        print("  Scoring Exp 1 with DeepEval (Gemini judge)...", flush=True)
+        _score_with_deepeval(exp1_results, project_id=project_id, location=location)
+
+    exp1_summary: dict[str, Any] = {}
+    for variant in exp1_variants:
+        sub = [r for r in exp1_results if r.sdk == variant]
+        lat_vals = [r.turn_latency_ms for r in sub if not r.error]
+        entry: dict[str, Any] = {
+            "cases": len(sub),
+            "eval_passed": sum(1 for r in sub if r.eval_passed),
+            "p50_latency_ms": round(statistics.median(lat_vals), 1)
+            if lat_vals
+            else 0.0,
+            "avg_prompt_tokens": round(
+                statistics.mean(r.prompt_tokens for r in sub), 1
+            ),
+            "avg_cached_tokens": round(
+                statistics.mean(r.cached_tokens for r in sub), 1
+            ),
+            "avg_output_tokens": round(
+                statistics.mean(r.output_tokens for r in sub), 1
+            ),
+            "avg_thoughts_tokens": round(
+                statistics.mean(r.thoughts_tokens for r in sub), 1
+            ),
+            "avg_total_tokens": round(statistics.mean(r.total_tokens for r in sub), 1),
+            "avg_model_calls": round(statistics.mean(r.model_calls for r in sub), 1),
+        }
+        for mk in (
+            "tool_correctness",
+            "task_completion",
+            "step_efficiency",
+            "answer_relevancy",
+        ):
+            vals = [
+                r.deepeval_scores[mk]
+                for r in sub
+                if isinstance(r.deepeval_scores.get(mk), (int, float))
+            ]
+            if vals:
+                entry[f"avg_{mk}"] = round(statistics.mean(vals), 3)
+        exp1_summary[variant] = entry
+
+    # --- Experiment 2: 5-turn stateful session + prefix caching ---
+    print(
+        "=== Part 2 / Exp 2: 5-Turn Stateful Session & Prefix Caching ===",
+        flush=True,
+    )
+    multiturn: dict[str, list[dict[str, Any]]] = {"adk": [], "agy": []}
+
+    # ADK persistent session
+    adk_mt_agent = build_adk_multiturn_agent()
+    mt_runner = InMemoryRunner(agent=adk_mt_agent, app_name="bench_multiturn")
+    mt_session = await mt_runner.session_service.create_session(
+        app_name="bench_multiturn", user_id="bench-user"
+    )
+    for idx, turn_prompt in enumerate(FIVE_TURN_PROMPTS, start=1):
+        t_start = time.perf_counter()
+        p_tok = c_tok = o_tok = th_tok = tot_tok = calls = 0
+        tools_used: list[str] = []
+        parts_txt: list[str] = []
+        user_msg = genai_types.Content(
+            role="user", parts=[genai_types.Part.from_text(text=turn_prompt)]
+        )
+        async for ev in mt_runner.run_async(
+            user_id="bench-user",
+            session_id=mt_session.id,
+            new_message=user_msg,
+        ):
+            u = getattr(ev, "usage_metadata", None)
+            if u is not None:
+                calls += 1
+                p_tok += int(getattr(u, "prompt_token_count", 0) or 0)
+                c_tok += int(getattr(u, "cached_content_token_count", 0) or 0)
+                o_tok += int(getattr(u, "candidates_token_count", 0) or 0)
+                th_tok += int(getattr(u, "thoughts_token_count", 0) or 0)
+                tot_tok += int(getattr(u, "total_token_count", 0) or 0)
+            content = getattr(ev, "content", None)
+            if content and getattr(content, "parts", None):
+                for part in content.parts:
+                    fc = getattr(part, "function_call", None)
+                    if fc and getattr(fc, "name", None):
+                        tools_used.append(str(fc.name))
+                    if isinstance(getattr(part, "text", None), str):
+                        parts_txt.append(part.text)
+        lat_ms = round((time.perf_counter() - t_start) * 1000.0, 1)
+        row = {
+            "turn": idx,
+            "latency_ms": lat_ms,
+            "prompt_tokens": p_tok,
+            "cached_tokens": c_tok,
+            "uncached_prompt_tokens": max(0, p_tok - c_tok),
+            "cache_hit_ratio": round(c_tok / p_tok, 3) if p_tok else 0.0,
+            "output_tokens": o_tok,
+            "thoughts_tokens": th_tok,
+            "total_tokens": tot_tok,
+            "model_calls": calls,
+            "tools_called": tools_used,
+            "response_chars": len("\n".join(parts_txt).strip()),
+        }
+        multiturn["adk"].append(row)
+        print(
+            f"  ADK Turn {idx}: lat={lat_ms:.0f}ms prompt={p_tok} "
+            f"cached={c_tok} ({row['cache_hit_ratio']*100:.1f}%) tot={tot_tok}",
+            flush=True,
+        )
+
+    # AGY persistent session
+    agy_mt_cfg = build_agy_multiturn_config(
+        model=agy_model_target,
+        use_vertex=True,
+        project=project_id,
+        location=location,
+    )
+    prev_p = prev_c = prev_o = prev_th = prev_tot = 0
+    async with Agent(config=agy_mt_cfg) as agy_agent:
+        for idx, turn_prompt in enumerate(FIVE_TURN_PROMPTS, start=1):
+            t_start = time.perf_counter()
+            resp = await agy_agent.chat(turn_prompt)
+            txt = await resp.text()
+            lat_ms = round((time.perf_counter() - t_start) * 1000.0, 1)
+
+            # Prefer turn-level ChatResponse.usage_metadata when populated;
+            # fall back to cumulative total_usage delta.
+            tu = getattr(resp, "usage_metadata", None)
+            cu = getattr(agy_agent.conversation, "total_usage", None)
+            cum_p = int(getattr(cu, "prompt_token_count", 0) or 0)
+            cum_c = int(getattr(cu, "cached_content_token_count", 0) or 0)
+            cum_o = int(getattr(cu, "candidates_token_count", 0) or 0)
+            cum_th = int(getattr(cu, "thoughts_token_count", 0) or 0)
+            cum_tot = int(getattr(cu, "total_token_count", 0) or 0)
+
+            if tu is not None and (getattr(tu, "prompt_token_count", 0) or 0) > 0:
+                p_tok = int(getattr(tu, "prompt_token_count", 0) or 0)
+                c_tok = int(getattr(tu, "cached_content_token_count", 0) or 0)
+                o_tok = int(getattr(tu, "candidates_token_count", 0) or 0)
+                th_tok = int(getattr(tu, "thoughts_token_count", 0) or 0)
+                tot_tok = int(getattr(tu, "total_token_count", 0) or 0)
+            else:
+                p_tok = max(0, cum_p - prev_p)
+                c_tok = max(0, cum_c - prev_c)
+                o_tok = max(0, cum_o - prev_o)
+                th_tok = max(0, cum_th - prev_th)
+                tot_tok = max(0, cum_tot - prev_tot)
+
+            prev_p, prev_c, prev_o, prev_th, prev_tot = (
+                cum_p,
+                cum_c,
+                cum_o,
+                cum_th,
+                cum_tot,
+            )
+            row = {
+                "turn": idx,
+                "latency_ms": lat_ms,
+                "prompt_tokens": p_tok,
+                "cached_tokens": c_tok,
+                "uncached_prompt_tokens": max(0, p_tok - c_tok),
+                "cache_hit_ratio": round(c_tok / p_tok, 3) if p_tok else 0.0,
+                "output_tokens": o_tok,
+                "thoughts_tokens": th_tok,
+                "total_tokens": tot_tok,
+                "response_chars": len((txt or "").strip()),
+            }
+            multiturn["agy"].append(row)
+            print(
+                f"  AGY Turn {idx}: lat={lat_ms:.0f}ms prompt={p_tok} "
+                f"cached={c_tok} ({row['cache_hit_ratio']*100:.1f}%) tot={tot_tok}",
+                flush=True,
+            )
+
+    # --- Experiment 3: 0-tool vs 1-tool vs 4-tool ablation ---
+    print("=== Part 2 / Exp 3: 0-Tool vs 1-Tool vs 4-Tool Ablation ===", flush=True)
+    ablation_rows: list[dict[str, Any]] = []
+    for tool_count in (0, 1, 4):
+        adk_ab = build_adk_ablation_agent(tool_count)
+        adk_raw = await _run_adk_agent_single_turn(
+            adk_ab,
+            f"bench_ablation_{tool_count}",
+            ABLATION_PROMPT,
+            project_id,
+            location,
+        )
+        ablation_rows.append(
+            {
+                "sdk": "adk",
+                "tool_count": tool_count,
+                "cold_start_ms": adk_raw["cold_start_ms"],
+                "latency_ms": adk_raw["turn_latency_ms"],
+                "prompt_tokens": adk_raw["prompt_tokens"],
+                "cached_tokens": adk_raw["cached_tokens"],
+                "output_tokens": adk_raw["output_tokens"],
+                "thoughts_tokens": adk_raw["thoughts_tokens"],
+                "total_tokens": adk_raw["total_tokens"],
+            }
+        )
+        print(
+            f"  ADK ({tool_count} tools): prompt={adk_raw['prompt_tokens']} "
+            f"cached={adk_raw['cached_tokens']} tot={adk_raw['total_tokens']} "
+            f"lat={adk_raw['turn_latency_ms']:.0f}ms",
+            flush=True,
+        )
+
+        agy_ab_cfg = build_agy_ablation_config(
+            tool_count,
+            model=agy_model_target,
+            use_vertex=True,
+            project=project_id,
+            location=location,
+        )
+        agy_m = await run_agy_turn(agy_ab_cfg, ABLATION_PROMPT)
+        ablation_rows.append(
+            {
+                "sdk": "agy",
+                "tool_count": tool_count,
+                "cold_start_ms": round(agy_m.cold_start_ms, 1),
+                "latency_ms": round(agy_m.turn_latency_ms, 1),
+                "prompt_tokens": agy_m.prompt_tokens,
+                "cached_tokens": agy_m.cached_tokens,
+                "output_tokens": agy_m.output_tokens,
+                "thoughts_tokens": agy_m.thoughts_tokens,
+                "total_tokens": agy_m.total_tokens,
+            }
+        )
+        print(
+            f"  AGY ({tool_count} tools): prompt={agy_m.prompt_tokens} "
+            f"cached={agy_m.cached_tokens} tot={agy_m.total_tokens} "
+            f"lat={agy_m.turn_latency_ms:.0f}ms",
+            flush=True,
+        )
+
+    return {
+        "exp1_verification_loops": {
+            "summary": exp1_summary,
+            "cases": [asdict(r) for r in exp1_results],
+        },
+        "exp2_multiturn_caching": multiturn,
+        "exp3_tool_ablation": ablation_rows,
+    }
+
+
 def render_markdown_table(static_rows: list[dict[str, Any]]) -> str:
     """Render static AST comparison rows as a Markdown table."""
     lines = [
@@ -798,6 +1265,15 @@ def main() -> None:
         action="store_true",
         default=False,
         help="Run live benchmarks against gemini-3.8-flash on both SDKs.",
+    )
+    parser.add_argument(
+        "--part2",
+        action="store_true",
+        default=False,
+        help=(
+            "Run Part 2 benchmarks: ADK exit_loop verification, 5-turn "
+            "prefix-caching session, and 0/1/4-tool schema ablation."
+        ),
     )
     parser.add_argument(
         "--deepeval",
@@ -853,6 +1329,33 @@ def main() -> None:
         payload["live"] = live_data
         print("\n=== Live Benchmark Summary ===")
         print(json.dumps(live_data["summary"], indent=2))
+
+    if args.part2:
+        if not args.project_id:
+            raise SystemExit(
+                "Error: --project-id (or GOOGLE_CLOUD_PROJECT) is required for --part2."
+            )
+        part2_data = asyncio.run(
+            run_part2_benchmark(
+                project_id=args.project_id,
+                location=args.location,
+                run_deepeval=args.deepeval,
+            )
+        )
+        payload["part2"] = part2_data
+        print("\n=== Part 2 Benchmark Summary ===")
+        print(
+            json.dumps(
+                {
+                    "exp1_verification_loops": part2_data["exp1_verification_loops"][
+                        "summary"
+                    ],
+                    "exp2_multiturn_caching": part2_data["exp2_multiturn_caching"],
+                    "exp3_tool_ablation": part2_data["exp3_tool_ablation"],
+                },
+                indent=2,
+            )
+        )
 
     if args.json_out:
         out_path = Path(args.json_out)

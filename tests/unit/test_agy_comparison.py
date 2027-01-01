@@ -161,3 +161,59 @@ class TestAgySdkConfigs:
         spec_cfg = build_specialist_config("COMPLIANCE", project="test-proj")
         assert "regulated financial" in spec_cfg.system_instructions
         assert spec_cfg.budget_config.max_model_calls == 2
+        assert len(spec_cfg.policies) == 1
+
+
+class TestPart2BenchmarkBuilders:
+    """Validates Part 2 loop-exit, multi-turn caching, and tool-ablation builders."""
+
+    def test_adk_exit_loop_and_ablation_builders(self):
+        from src.agy_comparison.part2 import (
+            FIVE_TURN_PROMPTS,
+            build_adk_ablation_agent,
+            build_adk_multiturn_agent,
+            build_adk_verification_callback_agent,
+            build_adk_verification_exit_loop_agent,
+            lookup_policy_control,
+        )
+
+        assert len(FIVE_TURN_PROMPTS) == 5
+
+        verif = build_adk_verification_exit_loop_agent(max_iterations=6)
+        assert verif.max_iterations == 6
+        assert len(verif.sub_agents) == 1
+        assert len(verif.sub_agents[0].tools) == 3
+
+        verif_cb = build_adk_verification_callback_agent(max_iterations=6)
+        assert verif_cb.max_iterations == 6
+        assert verif_cb.sub_agents[0].after_agent_callback is not None
+
+        mt = build_adk_multiturn_agent()
+        assert len(mt.tools) == 1
+
+        for n in (0, 1, 4):
+            ab = build_adk_ablation_agent(n)
+            assert len(ab.tools) == n
+
+        with pytest.raises(ValueError):
+            build_adk_ablation_agent(2)
+
+        ctrl = asyncio.run(lookup_policy_control("CPS234-IAM-01"))
+        assert ctrl["control_id"] == "CPS234-IAM-01"
+        assert "SPIFFE" in ctrl["requirement"]
+
+    def test_agy_part2_configs_enforce_policies(self):
+        pytest.importorskip("google.antigravity")
+        from src.agy_comparison.part2 import (
+            build_agy_ablation_config,
+            build_agy_multiturn_config,
+        )
+
+        mt_cfg = build_agy_multiturn_config(project="test-proj")
+        assert len(mt_cfg.policies) == 2
+        assert mt_cfg.budget_config.max_model_calls == 20
+
+        for n in (0, 1, 4):
+            ab_cfg = build_agy_ablation_config(n, project="test-proj")
+            assert len(ab_cfg.tools) == n
+            assert len(ab_cfg.policies) == n + 1

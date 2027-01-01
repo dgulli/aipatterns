@@ -207,4 +207,65 @@ uv run --group agy python scripts/compare_adk_vs_agy.py \
 
 # 3. Run unit tests (static tests run in default ADK CI; AGY config tests run with --group agy)
 uv run --group agy pytest tests/unit/test_agy_comparison.py -q
+
+# 4. Run Part 2 live benchmarks (exit_loop vs callback, 5-turn prefix caching, 0/1/4-tool ablation)
+uv run --group agy python scripts/compare_adk_vs_agy.py \
+  --part2 \
+  --deepeval \
+  --project-id "$GCP_PROJECT_ID" \
+  --location global \
+  --json-out /tmp/adk_vs_agy_part2.json
 ```
+
+## 9. Part 2 Follow-Up Benchmarks (Loop Control, Prefix Caching & Tool Ablation)
+
+After publishing Part 1, engineers surfaced three sharp methodological questions:
+1. **Fair loop-to-loop exit:** How much of the `verification` gap vanishes when ADK gets an explicit exit guard?
+2. **Multi-turn prefix caching:** Does Vertex AI implicit prefix caching (`cached_content_token_count`) amortise AGY's harness prompt from turn 2 onward?
+3. **Tool-schema ablation:** How much of the prompt delta is base harness prompt versus per-tool schema injection?
+
+All three experiments ran live on Vertex AI Standard Mode (`gemini-3.8-flash`, `location="global"`) via `scripts/compare_adk_vs_agy.py --part2 --deepeval` using [`src/agy_comparison/part2.py`](../src/agy_comparison/part2.py).
+
+### 9.1 Experiment 1: Fair Verification Loop Control
+
+| Variant | Eval Pass | p50 Latency | Avg Prompt Tokens | Avg Cached Tokens | Avg Total Tokens | Avg Calls | DeepEval `StepEfficiency` | DeepEval `AnswerRelevancy` |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| ADK `LoopAgent` (baseline) | 4/4 | 42.8 s | 22,470 | 0 | 25,313 | 11.2 | 0.000 | 0.927 |
+| ADK `LoopAgent` + built-in `exit_loop` | 0/4* | 8.5 s | 1,360 | 0 | 2,044 | 2.0 | n/a | n/a |
+| **ADK `LoopAgent` + `after_agent_callback`** | **4/4** | **10.3 s** | **1,516** | 0 | **2,524** | **2.2** | **0.750** | **1.000** |
+| AGY `@hooks.stop` | 4/4 | 17.0 s | 19,159 | 3,279 | 21,642 | n/a | 0.500 | 1.000 |
+
+\*Two ADK gotchas surfaced live:
+1. Calling `google.adk.tools.exit_loop` directly returned **0/4 pass** with empty text (`len=0`) because `exit_loop` sets `tool_context.actions.escalate = True` on the tool-response event and terminates `LoopAgent` before the model emits its final text summary.
+2. In `after_agent_callback`, setting `callback_context.actions.escalate = True` alone without mutating `callback_context.state` (or returning `Content`) silently skips emitting an event. Setting both `callback_context.state["verification_complete"] = True` and `callback_context.actions.escalate = True` mirrors AGY's `@hooks.stop` cleanly, beating AGY by **1.65x on latency** (`10.3 s` vs `17.0 s`), **8.6x on total tokens** (`2,524` vs `21,642`), and raising `StepEfficiency` to **`0.750`**.
+
+### 9.2 Experiment 2: 5-Turn Stateful Session & Prefix Caching
+
+Identical 5-turn enterprise architecture session (one persistent session per SDK, 1 domain tool `lookup_policy_control` called on Turn 2):
+
+| Turn | ADK Prompt | ADK Cached | ADK Uncached | AGY Prompt | AGY Cached | AGY Cache % | AGY Uncached |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Turn 1 | 207 | 0 | 207 | 4,186 | 0 | 0.0% | 4,186 |
+| Turn 2 (tool call) | 2,063 | 0 | 2,063 | 11,473 | 0 | 0.0% | 11,473 |
+| Turn 3 | 1,596 | 0 | 1,596 | 6,669 | 4,146 | **62.2%** | 2,523 |
+| Turn 4 | 2,360 | 0 | 2,360 | 7,836 | 4,745 | **60.6%** | 3,091 |
+| Turn 5 | 3,265 | 0 | 3,265 | 9,066 | **6,731** | **74.2%** | **2,335** |
+| **5-Turn Total** | **9,491** | **0** | **9,491** | **39,230** | **15,622** | **39.8%** | **23,608** |
+
+Vertex AI implicit prefix caching kicked in strongly on AGY from Turn 3 onward (`60.6%` to `74.2%` cache hits), compressing the uncached prompt gap from **20.2x on Turn 1** down to **2.5x across 5 turns**. By Turn 5, AGY's uncached prompt count (`2,335`) dropped **28% below ADK's (`3,265`)**, because ADK's shorter prefix never tripped implicit caching (`0%` cached across all 5 turns).
+
+### 9.3 Experiment 3: 0-Tool vs. 1-Tool vs. 4-Tool Ablation
+
+Identical single-turn prompt with no tool calls executed, isolating base system prompt from registered tool schema overhead:
+
+| Tools Registered | ADK Prompt Tokens | AGY Prompt Tokens | Prompt Gap | ADK Schema Delta | AGY Schema Delta |
+|---|---:|---:|---:|---:|---:|
+| 0 tools | 61 | 3,952 | +3,891 (64.8x) | 0 | 0 |
+| 1 tool (`api_get`) | 144 | 4,120 | +3,976 (28.6x) | +83 | +168 |
+| 4 tools | 453 | 4,684 | +4,231 (10.3x) | +392 (~98/tool) | +732 (~183/tool) |
+
+At 0 tools (with all built-in coding tools disabled), AGY's base harness prompt is **3,952 tokens** versus ADK's **61 tokens**. Tool schema injection adds roughly **~98 tokens/tool** on ADK versus **~183 tokens/tool** on AGY. Part 1's ~13.9k `foundational` prompt total came from summing that ~4k base prompt across multiple model calls per turn, not from a 14k single-call system prompt.
+
+### 9.4 RAPT Auth Note for Go `localharness`
+
+On Google Workspace domains enforcing Reauth (`rapt_token` in ADC JSON), Go's `golang.org/x/oauth2/google` inside AGY's `localharness` cannot refresh `authorized_user` RAPT credentials and returns `invalid_rapt` even right after `gcloud auth application-default login`. `resolve_vertex_model_target()` in [`src/agy_comparison/config.py`](../src/agy_comparison/config.py) solves this by refreshing a short-lived bearer token via Python's `google-auth` and passing it through `VertexEndpoint.http_headers`.
