@@ -55,7 +55,7 @@ def make_validation_stop_hook(max_iterations: int = MAX_ITERATIONS) -> Any:
 
 def build_verification_config(
     *,
-    model: str = DEFAULT_MODEL,
+    model: Any = DEFAULT_MODEL,
     max_iterations: int = MAX_ITERATIONS,
     use_vertex: bool | None = None,
     project: str | None = None,
